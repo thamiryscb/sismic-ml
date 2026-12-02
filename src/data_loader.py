@@ -2,6 +2,12 @@ import numpy as np
 import segyio
 
 
+def read_trace_groups(filepath, field=segyio.TraceField.CDP):
+    """Read one SEG-Y header value per trace, in file order."""
+    with segyio.open(str(filepath), "r", ignore_geometry=True) as segyfile:
+        return np.array(segyfile.attributes(field)[:], copy=True)
+
+
 def load_segy_manual_2d_final(filepath):
 
     with segyio.open(

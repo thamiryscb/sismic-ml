@@ -52,3 +52,5 @@ results/metrics/*
 *.log
 .DS_Store
 Thumbs.db
+# Materiais locais da apresentação
+/apresentacao/

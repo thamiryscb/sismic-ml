@@ -24,11 +24,14 @@ def extract_seismic_attributes(
     seismic_data,
     dt_ms,
     window_ms=40,
-    normalize=False
+    normalize=False,
+    selected_features=None
 ):
 
-    if dt_ms <= 0:
+    if not np.isfinite(dt_ms) or dt_ms <= 0:
         raise ValueError("Intervalo de amostragem inválido.")
+    if not np.isfinite(window_ms) or window_ms <= 0:
+        raise ValueError("Janela temporal inválida.")
 
     # Amplitude original
     amplitude = np.array(
@@ -36,6 +39,8 @@ def extract_seismic_attributes(
         dtype=np.float32,
         copy=True
     )
+    if amplitude.ndim != 3 or amplitude.shape[2] < 2:
+        raise ValueError("Esperados traços com pelo menos duas amostras.")
 
     # Normalização somente quando solicitada
     if normalize:
@@ -58,19 +63,22 @@ def extract_seismic_attributes(
 
     del analytical_signal
 
-    # Frequência instantânea
-    phase_unwrapped = np.unwrap(
-        attribute_phase,
-        axis=2
-    )
+    features = {
+        "Amplitude": amplitude,
+        "Envelope": attribute_envelope,
+        "Fase": attribute_phase,
+    }
+    requested = set(selected_features) if selected_features is not None else {
+        "Frequência", "RMS", "Variância"
+    }
+    if "Frequência" in requested:
+        phase_unwrapped = np.unwrap(attribute_phase, axis=2)
+        features["Frequência"] = np.gradient(
+            phase_unwrapped, dt_ms / 1000, axis=2
+        ) / (2 * np.pi)
 
-    attribute_frequency = np.gradient(
-        phase_unwrapped,
-        dt_ms / 1000,
-        axis=2
-    ) / (2 * np.pi)
-
-    del phase_unwrapped
+    if requested.isdisjoint({"RMS", "Variância"}):
+        return features
 
     # Janela temporal para RMS e variância
     window = max(3, round(window_ms / dt_ms))
@@ -78,39 +86,19 @@ def extract_seismic_attributes(
     if window % 2 == 0:
         window += 1
 
-    local_mean = uniform_filter1d(
-        amplitude,
-        size=window,
-        axis=2
-    )
-
     local_mean_square = uniform_filter1d(
         amplitude**2,
         size=window,
         axis=2
     )
 
-    # Amplitude RMS
-    attribute_rms = np.sqrt(
-        np.maximum(local_mean_square, 0)
-    )
+    if "RMS" in requested:
+        features["RMS"] = np.sqrt(np.maximum(local_mean_square, 0))
+    if "Variância" in requested:
+        local_mean = uniform_filter1d(amplitude, size=window, axis=2)
+        features["Variância"] = np.maximum(local_mean_square - local_mean**2, 0)
 
-    # Variância local
-    attribute_variance = np.maximum(
-        local_mean_square - local_mean**2,
-        0
-    )
-
-    features_list = {
-        "Amplitude": amplitude,
-        "Envelope": attribute_envelope,
-        "Fase": attribute_phase,
-        "Frequência": attribute_frequency,
-        "RMS": attribute_rms,
-        "Variância": attribute_variance
-    }
-
-    return features_list
+    return features
 
 
 def create_feature_matrix(
